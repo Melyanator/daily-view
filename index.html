@@ -1,0 +1,36 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Личный обзор</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui;color:#112f39;background:#eff5f5}main{max-width:440px;margin:12vh auto;padding:24px}form{background:white;border-radius:20px;box-shadow:0 12px 40px #06343710;padding:26px}small{color:#057463;font-weight:650;letter-spacing:1.2px}h1{font-size:26px;margin:10px 0}p{font-size:14px;color:#49626b}button,input[type=password]{width:100%;padding:14px;border:1px solid #bcced1;border-radius:10px;font:inherit}button{background:#086a5c;color:white;font-weight:650;border:none;cursor:pointer}label{display:block;font-size:14px;margin:16px 0}#bar{display:flex;align-items:center;justify-content:space-between;background:#0c2630;color:white;font-size:12px;padding:0 12px;height:40px}#bar button{font-size:12px;width:auto;padding:6px 12px}iframe{display:block;border:none;width:100%;height:calc(100dvh - 40px)}[hidden]{display:none!important}
+</style>
+<main><form><small>ЛИЧНЫЙ ОБЗОР</small><h1>Открыть дашборд</h1>
+<p>Введи ключ с Mac. Данные расшифруются на этом устройстве.</p>
+<input type="password" id="secret" placeholder="Ключ доступа" aria-label="Ключ доступа" autocomplete="off" required>
+<label><input type="checkbox" id="remember"> Запомнить на личном устройстве</label>
+<button>Открыть</button><p id="status" role="status"></p></form></main>
+<section hidden><div id="bar"><span></span><button>Забыть ключ</button></div><iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="Обзор"></iframe></section>
+<script>
+const $=q=>document.querySelector(q), slot='private:'+location.pathname
+function saved(v){try{if(v===null)localStorage.removeItem(slot);else if(v)localStorage.setItem(slot,v);return localStorage.getItem(slot)}catch{return null}}
+async function show(code){
+ let state=$('#status');state.textContent='Загружаю последнюю версию…'
+ try{
+ if(!crypto.subtle||!window.DecompressionStream)throw Error('Обнови браузер или открой ссылку в Chrome.')
+ if(!/^[A-Za-z0-9_-]{43}$/.test(code))throw Error('Проверь ключ. Нужны все 43 символа.')
+ const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+ const r=await fetch('./snapshot.bin?t='+Date.now(),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
+ if(!r.ok)throw Error('Версия ещё недоступна. Повтори через минуту.')
+ const b=new Uint8Array(await r.arrayBuffer())
+ const zip=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12)).catch(()=>{throw Error('Ключ не подходит или загрузка прервалась.')})
+ const data=await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+ const i=data.indexOf('\n');if(i<1||i>80)throw Error('Проверь версию дашборда.')
+ if($('#remember').checked)saved(code)
+ $('#secret').value='';$('span').textContent=data.slice(0,i);$('iframe').srcdoc=data.slice(i+1);$('main').hidden=true;$('section').hidden=false
+ }catch(e){state.textContent=e.message}
+}
+$('form').onsubmit=e=>{e.preventDefault();show($('#secret').value.trim())}
+$('#bar button').onclick=()=>{saved(null);location.reload()}
+if(saved())show(saved())
+</script></html>
